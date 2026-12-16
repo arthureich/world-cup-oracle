@@ -2,7 +2,7 @@
 
 > A probabilistic decision-support system for tournament forecasting, combining rating models, uncertainty simulation, validation metrics and dashboard-ready outputs.
 
-World Cup Oracle is a local analytics project for forecasting the 2026 World Cup. It turns match history, squad strength, market priors and live tournament evidence into expected goals, advancement probabilities, title odds and model-audit artifacts.
+World Cup Oracle is a local analytics project built for the 2026 World Cup. It turns match history, squad strength, market priors and tournament results into expected goals, advancement probabilities, title odds and model-audit artifacts.
 
 This is not a single "who wins?" predictor. It is a decision-support system: every output is designed to be explainable, recalculated after new evidence, and validated against completed matches.
 
@@ -18,25 +18,25 @@ Tournament forecasting has three hard parts:
 
 Most public predictions collapse this into a ranking or a single simulated bracket. World Cup Oracle keeps the uncertainty visible: match odds, expected goals, bracket paths, stage probabilities, model deltas and validation metrics are all separate outputs.
 
-## Current Snapshot
+## Historical Snapshot — 2026-07-12
 
-Updated through the end of the quarter-finals on 2026-07-12.
+The dashboard ships with a snapshot through the quarter-finals. The semi-final matchups and title probabilities below are forecasts as of that date.
 
 ```text
 Operational completed matches: 100
-Group-stage validation matches: 72
+Group-stage matches in retrospective audit: 72
 Knockout matches audited: 28
-Current live teams: 4
+Teams still in contention at the cutoff: 4
 ```
 
-Current semi-finals:
+Semi-finals in the snapshot:
 
 ```text
 France vs Spain
 Argentina vs England
 ```
 
-Current title probabilities:
+Title probabilities on 2026-07-12:
 
 ```text
 Spain:     30.1%
@@ -112,7 +112,7 @@ lambda_A = base_goals * exp(k * ( V(d) + profile_signal))
 lambda_B = base_goals * exp(k * (-V(d) + profile_signal))
 ```
 
-Current calibrated values:
+Key settings used in the tournament snapshot:
 
 ```text
 base_goals = 1.30
@@ -145,31 +145,24 @@ It supports questions like:
 
 The outputs are designed for decision workflows: transparent assumptions, repeatable runs, explicit uncertainty, validation metrics and auditable deltas.
 
-## Validation And Model Performance
+## Historical Calibration and Evaluation
 
-The current validation layer evaluates completed group-stage match probabilities with Brier Score, Log Loss, calibration bins and score likelihood. Knockout matches are audited separately through zero-sum performance deltas because their advancement logic includes extra time and penalties.
+Elo, schedule strength and goal profiles were fitted on 2,162 matches before 2025. The 2025
+validation block selected the parameters. The features were then refitted through 2025 and frozen
+for the 303-match test block ending on 2026-06-10. Both models scored the same matches.
 
-Latest report:
+| Test model | Log loss ↓ | Brier ↓ | Expected calibration error ↓ |
+|---|---:|---:|---:|
+| Elo, schedule strength and goal profiles | 0.9030 | 0.5293 | 0.0439 |
+| Elo + Poisson baseline | 0.9222 | 0.5409 | 0.0354 |
 
-```text
-docs/reports/validation-2026-07-12.md
-```
+The extended model scored better on log loss and Brier. The baseline had lower calibration error.
+See the [temporal backtest report](docs/reports/historical-temporal-calibration.md) for source dates,
+split definitions, parameters and match-level artifacts.
 
-Current metrics:
-
-```text
-Validation matches: 72
-Brier Score: 0.5097
-Log Loss: 0.8749
-Expected Calibration Error: 0.1423
-Score negative log-likelihood: 2.8853
-```
-
-A short model-performance brief is available at:
-
-```text
-docs/reports/model-performance-summary.md
-```
+The [2026 World Cup group-stage report](docs/reports/validation-2026-07-12.md) separately scores
+the probabilities stored in the tournament snapshot. It lacks a per-match audit trail confirming
+each forecast was frozen before kickoff. Its 72-match metrics are retrospective.
 
 ## Results
 
@@ -306,7 +299,13 @@ Fetch new FotMob details and recalculate:
 python -m world_cup_oracle.pipeline.update_after_matches --fetch-fotmob
 ```
 
-Validation report:
+Historical calibration and held-out evaluation (uses only the versioned local inputs):
+
+```bash
+python -m world_cup_oracle.pipeline.calibration
+```
+
+Retrospective report on the stored World Cup forecasts:
 
 ```bash
 python -m world_cup_oracle.pipeline.validation_report

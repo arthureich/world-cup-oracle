@@ -2,6 +2,8 @@
 
 Generated on: 2026-07-12
 
+This retrospective report scores the stored group-stage probabilities. The artifacts lack per-match timestamps establishing that forecasts were frozen before kickoff. See the [historical temporal calibration](historical-temporal-calibration.md) for the separate pre-tournament backtest.
+
 ## Summary
 
 - Completed matches: 72

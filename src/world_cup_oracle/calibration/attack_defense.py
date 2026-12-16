@@ -121,6 +121,14 @@ def evaluate_attack_defense_parameters(
     params: AttackDefenseParameters,
 ) -> CalibrationResult:
     predictions, skipped_count = predict_matches(matches, components, params)
+    return score_predictions(predictions, skipped_count, params)
+
+
+def score_predictions(
+    predictions: Sequence[MatchPrediction],
+    skipped_count: int,
+    params: AttackDefenseParameters,
+) -> CalibrationResult:
     if not predictions:
         raise ValueError("at least one match with model components is required")
 

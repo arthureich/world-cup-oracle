@@ -711,7 +711,11 @@ if not attack_defense_current.is_empty():
 if not knockout_audit.is_empty():
     match_audit = pl.concat([match_audit, knockout_audit], how="diagonal_relaxed")
 
-page_header("Simulacao da Copa", "Probabilidades atuais com TSI pos-grupos, Poisson e Monte Carlo")
+snapshot_date = match_audit["date"].max() if "date" in match_audit.columns else None
+subtitle = "Projeções com TSI, Poisson e Monte Carlo"
+if snapshot_date is not None:
+    subtitle = f"Resultados observados até {snapshot_date} · {subtitle}"
+page_header("Simulação da Copa", subtitle)
 
 leaders = _stage_leaders(
     stage,

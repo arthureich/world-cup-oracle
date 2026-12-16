@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from world_cup_oracle.attack_defense import split_attack_defense
 from world_cup_oracle.calibration import evaluate_attack_defense_parameters
 from world_cup_oracle.config import AttackDefenseParameters
@@ -36,12 +38,9 @@ def test_evaluate_attack_defense_parameters_scores_predictions() -> None:
     assert result.score_negative_log_likelihood >= 0.0
 
 
-def test_write_attack_defense_calibration_outputs_writes_three_artifacts(
-    tmp_path,
-    monkeypatch,
-) -> None:
+@pytest.fixture
+def calibration_inputs(tmp_path, monkeypatch):
     interim = tmp_path / "interim"
-    processed = tmp_path / "processed"
     write_rows_parquet(
         [
             {"team": "A", "fifa_points": 1600.0, "ranking_date": "2022-12-22", "fifa_rank": 1},
@@ -49,41 +48,28 @@ def test_write_attack_defense_calibration_outputs_writes_three_artifacts(
         ],
         interim / "fifa_points.parquet",
     )
-    write_rows_parquet(
-        [
-            {
-                "match_id": "m1",
-                "date": "2024-01-01",
-                "team_a": "A",
-                "team_b": "B",
-                "goals_a": 2,
-                "goals_b": 1,
-                "competition": "Friendly",
-                "stage": "single",
-                "match_type": "friendly",
-                "home_team": "A",
-                "neutral_site": False,
-                "went_to_penalties": False,
-                "penalty_winner": None,
-            },
-            {
-                "match_id": "m2",
-                "date": "2025-01-01",
-                "team_a": "B",
-                "team_b": "A",
-                "goals_a": 0,
-                "goals_b": 1,
-                "competition": "Friendly",
-                "stage": "single",
-                "match_type": "friendly",
-                "home_team": "B",
-                "neutral_site": False,
-                "went_to_penalties": False,
-                "penalty_winner": None,
-            },
-        ],
-        interim / "matches_cycle.parquet",
-    )
+    matches = [
+        {
+            "match_id": match_id,
+            "date": played,
+            "team_a": "A",
+            "team_b": "B",
+            "goals_a": goals_a,
+            "goals_b": goals_b,
+            "match_type": "friendly",
+            "home_team": "A",
+            "neutral_site": False,
+        }
+        for match_id, played, goals_a, goals_b in [
+            ("pre-ranking", "2022-12-21", 0, 9),
+            ("ranking-day", "2022-12-22", 9, 0),
+            ("train", "2024-01-01", 2, 1),
+            ("validation", "2025-01-01", 1, 1),
+            ("first-test", "2026-01-01", 0, 1),
+            ("later-test", "2026-02-01", 1, 1),
+        ]
+    ]
+    write_rows_parquet(matches, interim / "matches_cycle.parquet")
     monkeypatch.setattr(
         "world_cup_oracle.pipeline.calibration.attack_defense_grid",
         lambda: [
@@ -91,19 +77,69 @@ def test_write_attack_defense_calibration_outputs_writes_three_artifacts(
             AttackDefenseParameters(base_goals=1.3, k=0.09, host_gamma=0.1),
         ],
     )
+    return interim, matches
 
-    written = write_attack_defense_calibration_outputs(
-        interim,
-        processed,
-        split_date="2025-01-01",
-    )
+
+def test_calibration_records_historical_cuts_and_compares_the_same_matches(
+    tmp_path, calibration_inputs
+) -> None:
+    interim, _ = calibration_inputs
+    processed = tmp_path / "processed"
+    written = write_attack_defense_calibration_outputs(interim, processed)
 
     assert {path.name for path in written} == {
         "calibration_attack_defense_grid.parquet",
         "calibration_attack_defense_summary.parquet",
         "calibration_attack_defense_bins.parquet",
+        "calibration_attack_defense_predictions.parquet",
     }
     grid = read_parquet(processed / "calibration_attack_defense_grid.parquet")
     summary = read_parquet(processed / "calibration_attack_defense_summary.parquet")
-    assert grid.height == 4
-    assert summary.height == 2
+    predictions = read_parquet(processed / "calibration_attack_defense_predictions.parquet")
+    assert grid["split"].to_list() == ["validation", "validation"]
+    assert grid["fit_match_count"].to_list() == [1, 1]
+    assert grid["match_count"].to_list() == [1, 1]
+    assert summary["fit_before"].to_list() == ["2025-01-01", "2026-01-01", "2026-01-01"]
+    assert summary["fit_match_count"].to_list() == [1, 2, 2]
+    assert summary["candidate_id"][0] == summary["candidate_id"][1]
+    assert summary["model"].to_list() == [
+        "attack_defense", "attack_defense", "elo_poisson_baseline"
+    ]
+    assert predictions["match_id"].to_list() == [
+        "first-test", "later-test", "first-test", "later-test"
+    ]
+
+
+def test_future_results_do_not_change_held_out_predictions_or_parameter_selection(
+    tmp_path, calibration_inputs
+) -> None:
+    interim, matches = calibration_inputs
+    original = tmp_path / "original"
+    changed = tmp_path / "changed"
+    candidates_file = "calibration_attack_defense_grid.parquet"
+    predictions_file = "calibration_attack_defense_predictions.parquet"
+    write_attack_defense_calibration_outputs(interim, original)
+
+    matches[-1] = {**matches[-1], "goals_b": 12}
+    write_rows_parquet(matches, interim / "matches_cycle.parquet")
+    write_attack_defense_calibration_outputs(interim, changed)
+
+    assert read_parquet(original / candidates_file).equals(read_parquet(changed / candidates_file))
+    before = read_parquet(original / predictions_file)
+    after = read_parquet(changed / predictions_file)
+    forecasts = [
+        "model", "candidate_id", "fit_before", "match_id",
+        "lambda_a", "lambda_b", "p_win_a", "p_draw", "p_win_b",
+    ]
+    assert before.select(forecasts).equals(after.select(forecasts))
+    assert before["outcome"].to_list() != after["outcome"].to_list()
+
+
+def test_calibration_rejects_a_ranking_from_the_validation_period(
+    tmp_path, calibration_inputs
+) -> None:
+    interim, _ = calibration_inputs
+    with pytest.raises(ValueError, match="ranking_date < split_date"):
+        write_attack_defense_calibration_outputs(
+            interim, tmp_path / "processed", split_date="2022-12-22"
+        )
